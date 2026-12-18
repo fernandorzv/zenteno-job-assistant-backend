@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "demo:123456789012",
+  "origen": "demo",
+  "motivo": "nueva_accion",
+  "tipo": "ENTREVISTA",
+  "remitente": "Reclutadora Ejemplo",
+  "empresa": "Empresa Ejemplo",
+  "asunto": "Invitación a entrevista",
+  "pasos": ["Revisar los detalles", "Confirmar disponibilidad"],
+  "enlace": "https://mail.google.com/mail/u/0/#inbox/123456789012",
+  "fecha": "2026-01-15T10:00:00-06:00",
+  "intentos": 0
+}

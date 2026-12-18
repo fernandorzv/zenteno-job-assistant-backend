@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evento v1",
+  "type": "object",
+  "properties": {
+    "v": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "pattern": "^[^:]{1,100}:\\d{1,16}$" },
+    "origen": { "type": "string", "minLength": 1 },
+    "motivo": { "type": "string", "enum": ["nueva_accion", "mensaje_nuevo"] },
+    "tipo": {
+      "type": "string",
+      "enum": ["ENTREVISTA", "PRUEBA_TECNICA", "VERIFICACION", "OFERTA", "DOCUMENTOS", "MENSAJE_RECLUTADOR", "OTRO"]
+    },
+    "remitente": { "type": "string", "maxLength": 100 },
+    "empresa": { "type": "string" },
+    "asunto": { "type": "string", "maxLength": 120 },
+    "pasos": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 3 },
+    "enlace": { "type": "string", "pattern": "^https://mail\\.google\\.com/" },
+    "fecha": { "type": "string", "format": "date-time" },
+    "intentos": { "type": "integer", "minimum": 0 }
+  },
+  "required": ["v", "id", "origen", "motivo", "tipo", "remitente", "asunto", "pasos", "enlace", "fecha"]
+}

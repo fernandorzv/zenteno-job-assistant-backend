@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  notifier:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Scan for secrets
+        uses: gitleaks/gitleaks-action@v2
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+      - name: Sync dependencies
+        working-directory: services/notifier
+        run: uv sync --frozen
+      - name: Ruff check
+        working-directory: services/notifier
+        run: uv run ruff check
+      - name: Ruff format check
+        working-directory: services/notifier
+        run: uv run ruff format --check
+      - name: Pytest
+        working-directory: services/notifier
+        run: uv run pytest
