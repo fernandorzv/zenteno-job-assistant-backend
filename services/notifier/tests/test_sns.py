@@ -280,7 +280,6 @@ def test_unsubscribe_confirmation_responde_200_y_registra_advertencia(
     response = _post(_signed_message(private_key, sns_type="UnsubscribeConfirmation"))
 
     assert response.status_code == 200
-    assert "UnsubscribeConfirmation" in caplog.text
     assert "confirmacion_baja" in caplog.text
 
 

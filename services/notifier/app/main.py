@@ -46,6 +46,10 @@ def _safe_type(payload: dict[str, Any]) -> str:
     return value if isinstance(value, str) and value in _SNS_TYPES else "desconocido"
 
 
+def _safe_log_id(value: str) -> str:
+    return "".join(char for char in value if char.isprintable())[:100]
+
+
 @app.get("/healthz")
 def healthz() -> dict[str, bool]:
     return {"ok": True}
@@ -54,8 +58,8 @@ def healthz() -> dict[str, bool]:
 @app.post("/sns/eventos")
 async def recibir_evento_sns(request: Request) -> JSONResponse:
     started_at = perf_counter()
-    sns_type = "desconocido"
     event_id: str | None = None
+    event_type: str | None = None
     result = "error"
 
     try:
@@ -95,9 +99,9 @@ async def recibir_evento_sns(request: Request) -> JSONResponse:
         if sns_type == "UnsubscribeConfirmation":
             result = "confirmacion_baja"
             logger.warning(
-                "SNS Type=%s id=%s resultado=%s duracion_ms=%.2f",
-                sns_type,
+                "SNS id=%s tipo=%s resultado=%s duracion_ms=%.2f",
                 event_id,
+                event_type,
                 result,
                 (perf_counter() - started_at) * 1000,
             )
@@ -111,8 +115,9 @@ async def recibir_evento_sns(request: Request) -> JSONResponse:
             ) from None
 
         event_id = evento.id
-        status_code, response = procesar(evento)
-        result = "procesado"
+        event_type = evento.tipo
+        status_code, response = await run_in_threadpool(procesar, evento)
+        result = f"http_{status_code}"
         return JSONResponse(status_code=status_code, content=response)
     except HTTPException as exc:
         result = f"http_{exc.status_code}"
@@ -120,9 +125,9 @@ async def recibir_evento_sns(request: Request) -> JSONResponse:
     finally:
         if result != "confirmacion_baja":
             logger.info(
-                "SNS Type=%s id=%s resultado=%s duracion_ms=%.2f",
-                sns_type,
-                event_id,
+                "SNS id=%s tipo=%s resultado=%s duracion_ms=%.2f",
+                _safe_log_id(event_id) if event_id else None,
+                event_type,
                 result,
                 (perf_counter() - started_at) * 1000,
             )
