@@ -1,0 +1,176 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Stack SAM del notifier para Zenteno Job Assistant
+
+Parameters:
+  HabilitarSuscripcion:
+    Type: String
+    AllowedValues:
+      - "true"
+      - "false"
+    Default: "false"
+    Description: Habilita la suscripcion HTTPS de SNS al endpoint del notifier
+  CorreoAlertas:
+    Type: String
+    NoEcho: true
+    Description: Correo para recibir alarmas de CloudWatch
+
+Conditions:
+  ConSuscripcion: !Equals [!Ref HabilitarSuscripcion, "true"]
+
+Resources:
+  TopicEventos:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: zja-eventos
+      SignatureVersion: "2"
+
+  TablaEventos:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: zja-eventos
+      BillingMode: PROVISIONED
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      ProvisionedThroughput:
+        ReadCapacityUnits: 1
+        WriteCapacityUnits: 1
+      TimeToLiveSpecification:
+        AttributeName: expira_en
+        Enabled: true
+
+  LogsNotifier:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/zenteno-notifier
+      RetentionInDays: 7
+
+  Notifier:
+    Type: AWS::Serverless::Function
+    DependsOn: LogsNotifier
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: ../services/notifier
+      DockerTag: v1
+    Properties:
+      FunctionName: zenteno-notifier
+      PackageType: Image
+      Architectures:
+        - arm64
+      MemorySize: 512
+      Timeout: 12
+      FunctionUrlConfig:
+        AuthType: NONE
+      Environment:
+        Variables:
+          TABLA: !Ref TablaEventos
+          TOPIC_ARN: !Ref TopicEventos
+          SSM_FCM_CUENTA: /zenteno/notifier/fcm-service-account
+          SSM_FCM_TOKEN: /zenteno/notifier/fcm-device-token
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt TablaEventos.Arn
+            - Effect: Allow
+              Action:
+                - ssm:GetParameters
+              Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/zenteno/notifier/*"
+            - Effect: Allow
+              Action:
+                - kms:Decrypt
+              Resource: "*"
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub "ssm.${AWS::Region}.amazonaws.com"
+            - Effect: Allow
+              Action:
+                - sns:ConfirmSubscription
+              Resource: !Ref TopicEventos
+
+  Dlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: zja-eventos-dlq
+      MessageRetentionPeriod: 1209600
+
+  DlqPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref Dlq
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt Dlq.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref TopicEventos
+
+  Suscripcion:
+    Type: AWS::SNS::Subscription
+    Condition: ConSuscripcion
+    DependsOn: DlqPolicy
+    Properties:
+      TopicArn: !Ref TopicEventos
+      Protocol: https
+      Endpoint: !Sub "${NotifierUrl.FunctionUrl}sns/eventos"
+      RawMessageDelivery: false
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt Dlq.Arn
+      DeliveryPolicy:
+        healthyRetryPolicy:
+          numRetries: 8
+          numNoDelayRetries: 0
+          numMinDelayRetries: 2
+          numMaxDelayRetries: 2
+          minDelayTarget: 35
+          maxDelayTarget: 300
+          backoffFunction: exponential
+        throttlePolicy:
+          maxReceivesPerSecond: 1
+
+  TopicAlarmas:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: zja-alarmas
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref CorreoAlertas
+
+  AlarmaDlq:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt Dlq.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref TopicAlarmas
+
+Outputs:
+  TopicArn:
+    Description: ARN del topic SNS de eventos
+    Value: !Ref TopicEventos
+  FunctionUrl:
+    Description: URL publica de la funcion Lambda notifier
+    Value: !GetAtt NotifierUrl.FunctionUrl
