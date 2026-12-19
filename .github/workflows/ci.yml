@@ -35,3 +35,15 @@ jobs:
       - name: Pytest
         working-directory: services/notifier
         run: uv run pytest
+      - name: Lint CloudFormation and SAM templates
+        run: uvx cfn-lint infra/base.yaml infra/template.yaml
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build notifier image (arm64)
+        uses: docker/build-push-action@v7
+        with:
+          context: services/notifier
+          platforms: linux/arm64
+          push: false
